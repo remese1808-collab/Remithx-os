@@ -1,0 +1,33 @@
+# Paquetes base para REMITHX OS sobre Ubuntu 24.04/26.04 LTS
+# Instalar con: sudo apt update && sudo apt install -y $(grep -v '^#' 01-paquetes.txt | tr '\n' ' ')
+
+# Escritorio liviano tipo tablet (Xfce es liviano y fácil de "disfrazar" como kiosco)
+xfce4
+xfce4-goodies
+lightdm
+lightdm-gtk-greeter
+
+# Navegador para mostrar la interfaz REMITHX (modo kiosco)
+chromium-browser
+
+# Herramientas de red y utilidades base
+network-manager
+curl
+wget
+git
+unzip
+
+# Necesarios para Waydroid (Android) — waydroid y sus dependencias propias
+# (como python3-gbinder) se instalan solas desde el repo oficial de Waydroid,
+# agregado antes en el workflow; aquí solo van utilidades base que sí están
+# en los repos normales de Ubuntu.
+curl
+ca-certificates
+lxc
+
+# Necesarios para Wine (Windows) — el repo de WineHQ se agrega antes en el
+# workflow (ver .github/workflows/build-iso.yml). wine-stable-i386:i386 le
+# indica a live-build que debe habilitar la arquitectura i386 antes de
+# instalar paquetes (Wine la necesita para programas de Windows de 32 bits).
+software-properties-common
+wine-stable-i386:i386
