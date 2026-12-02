@@ -51,25 +51,40 @@ jobs:
           X-GNOME-Autostart-enabled=true
           EOF
 
-      - name: Armar la lista de paquetes (escritorio + Waydroid + Wine)
+      - name: Armar la lista de paquetes (escritorio + utilidades)
         working-directory: remithx-iso-kit/build
         run: |
           mkdir -p config/package-lists
           grep -v '^#' ../01-paquetes.txt | grep -v '^$' > config/package-lists/remithx.list.chroot
-          echo "waydroid" >> config/package-lists/remithx.list.chroot
-          echo "winehq-stable" >> config/package-lists/remithx.list.chroot
 
-      - name: Agregar los repositorios de WineHQ y Waydroid (antes de instalar paquetes)
+      - name: Crear el hook que instala Waydroid y Wine dentro del sistema
         working-directory: remithx-iso-kit/build
         run: |
-          mkdir -p config/includes.chroot_before_packages/etc/apt/trusted.gpg.d
-          mkdir -p config/includes.chroot_before_packages/etc/apt/sources.list.d
-          curl -fsSL https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor -o config/includes.chroot_before_packages/etc/apt/trusted.gpg.d/winehq-archive.gpg
-          echo "deb https://dl.winehq.org/wine-builds/ubuntu noble main" > config/includes.chroot_before_packages/etc/apt/sources.list.d/winehq.list
-          curl -fsSL https://repo.waydro.id/waydroid.gpg -o config/includes.chroot_before_packages/etc/apt/trusted.gpg.d/waydroid.gpg
-          echo "deb https://repo.waydro.id/ noble main" > config/includes.chroot_before_packages/etc/apt/sources.list.d/waydroid.list
-          echo "Archivos listos:"
-          find config/includes.chroot_before_packages -type f -exec ls -la {} \;
+          mkdir -p config/hooks/normal
+          cat > config/hooks/normal/0100-wine-waydroid.hook.chroot << 'EOF'
+          #!/bin/sh
+          set -e
+
+          echo "=== Agregando repositorio de Waydroid ==="
+          mkdir -p /usr/share/keyrings
+          curl -fsSL https://repo.waydro.id/waydroid.gpg -o /usr/share/keyrings/waydroid.gpg
+          echo "deb [signed-by=/usr/share/keyrings/waydroid.gpg] https://repo.waydro.id/ noble main" > /etc/apt/sources.list.d/waydroid.list
+
+          echo "=== Agregando repositorio de WineHQ (con soporte 32 bits) ==="
+          dpkg --add-architecture i386
+          mkdir -p /etc/apt/keyrings
+          curl -fsSL https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor -o /etc/apt/keyrings/winehq-archive.key
+          echo "deb [signed-by=/etc/apt/keyrings/winehq-archive.key] https://dl.winehq.org/wine-builds/ubuntu noble main" > /etc/apt/sources.list.d/winehq.list
+
+          echo "=== Actualizando la lista de paquetes ==="
+          apt-get update
+
+          echo "=== Instalando Waydroid y Wine (puede tardar varios minutos) ==="
+          apt-get install -y --no-install-recommends waydroid winehq-stable
+
+          echo "=== Waydroid y Wine quedaron instalados ==="
+          EOF
+          chmod +x config/hooks/normal/0100-wine-waydroid.hook.chroot
 
       - name: Dejar Waydroid listo para inicializarse solo, en el primer encendido real
         working-directory: remithx-iso-kit/build
