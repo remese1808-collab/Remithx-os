@@ -86,6 +86,63 @@ jobs:
           EOF
           chmod +x config/hooks/normal/0100-wine-waydroid.hook.chroot
 
+      - name: Reemplazar el "tema" del menú de arranque que ya no existe en Ubuntu moderno
+        working-directory: remithx-iso-kit/build
+        run: |
+          mkdir -p config/hooks/normal
+          cat > config/hooks/normal/0050-syslinux-theme-fix.hook.chroot << 'EOF'
+          #!/bin/sh
+          set -e
+
+          echo "=== Arreglando el problema del 'tema' del menu de arranque ==="
+          echo "Los paquetes gfxboot-theme-ubuntu y syslinux-themes-ubuntu-oneiric"
+          echo "se dejaron de publicar en Ubuntu hace muchos anios (oneiric es de 2011),"
+          echo "pero live-build todavia intenta instalarlos por defecto en modo Ubuntu."
+          echo "Creamos paquetes vacios de reemplazo para que la construccion continue."
+          echo "Esto NO afecta el funcionamiento del sistema, solo el fondo decorativo"
+          echo "del menu de arranque (que quedara con el estilo basico de syslinux)."
+
+          apt-get update
+          apt-get install -y --no-install-recommends equivs
+
+          WORKDIR="$(mktemp -d)"
+          cd "$WORKDIR"
+
+          cat > gfxboot-theme-ubuntu.equivs << 'INNEREOF'
+          Package: gfxboot-theme-ubuntu
+          Version: 999
+          Architecture: all
+          Maintainer: REMITHX OS <build@remithx.local>
+          Description: Reemplazo vacio (el paquete original ya no existe en Ubuntu moderno)
+          INNEREOF
+          equivs-build gfxboot-theme-ubuntu.equivs
+          dpkg -i gfxboot-theme-ubuntu_999_all.deb
+
+          cat > syslinux-themes-ubuntu-oneiric.equivs << 'INNEREOF'
+          Package: syslinux-themes-ubuntu-oneiric
+          Version: 999
+          Architecture: all
+          Maintainer: REMITHX OS <build@remithx.local>
+          Description: Reemplazo vacio (el paquete original ya no existe en Ubuntu moderno)
+          INNEREOF
+          equivs-build syslinux-themes-ubuntu-oneiric.equivs
+          dpkg -i syslinux-themes-ubuntu-oneiric_999_all.deb
+
+          mkdir -p /usr/share/gfxboot-theme-ubuntu
+          tar -czf /usr/share/gfxboot-theme-ubuntu/bootlogo.tar.gz --files-from=/dev/null
+
+          mkdir -p /usr/share/syslinux/themes/ubuntu-oneiric/isolinux-live
+          mkdir -p /usr/share/syslinux/themes/ubuntu-oneiric/syslinux-live
+          echo "placeholder" > /usr/share/syslinux/themes/ubuntu-oneiric/isolinux-live/splash.txt
+          echo "placeholder" > /usr/share/syslinux/themes/ubuntu-oneiric/syslinux-live/splash.txt
+
+          cd /
+          rm -rf "$WORKDIR"
+
+          echo "=== Listo: el sistema ahora tiene esos paquetes satisfechos, con contenido minimo ==="
+          EOF
+          chmod +x config/hooks/normal/0050-syslinux-theme-fix.hook.chroot
+
       - name: Dejar Waydroid listo para inicializarse solo, en el primer encendido real
         working-directory: remithx-iso-kit/build
         run: |
