@@ -1,0 +1,118 @@
+name: Construir ISO de REMITHX OS
+
+# Se dispara a mano desde la pestaña "Actions" de GitHub (botón "Run workflow").
+on:
+  workflow_dispatch:
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Descargar el contenido del repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar las herramientas para construir la ISO
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            live-build ubuntu-keyring squashfs-tools xorriso \
+            isolinux syslinux-efi grub-pc-bin grub-efi-amd64-bin \
+            mtools dosfstools
+
+      - name: Preparar la configuración de live-build (Ubuntu 24.04 "noble")
+        working-directory: remithx-iso-kit
+        run: |
+          mkdir -p build && cd build
+          lb config \
+            --mode ubuntu \
+            --distribution noble \
+            --archive-areas "main restricted universe multiverse" \
+            --binary-images iso-hybrid \
+            --iso-application "REMITHX OS" \
+            --iso-publisher "Remit Jose Medrano Serpa" \
+            --iso-volume "REMITHX_OS"
+
+      - name: Copiar la interfaz REMITHX OS dentro del sistema a empaquetar
+        working-directory: remithx-iso-kit/build
+        run: |
+          mkdir -p config/includes.chroot/opt/remithx-os
+          cp ../remithx-os-demo.html config/includes.chroot/opt/remithx-os/index.html
+
+      - name: Poner REMITHX OS como pantalla principal (modo kiosco)
+        working-directory: remithx-iso-kit/build
+        run: |
+          mkdir -p config/includes.chroot/etc/skel/.config/autostart
+          cat > config/includes.chroot/etc/skel/.config/autostart/remithx-os.desktop << 'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=REMITHX OS
+          Exec=chromium-browser --kiosk --app=file:///opt/remithx-os/index.html --no-first-run --disable-session-crashed-bubble
+          X-GNOME-Autostart-enabled=true
+          EOF
+
+      - name: Armar la lista de paquetes (escritorio + Waydroid + Wine)
+        working-directory: remithx-iso-kit/build
+        run: |
+          mkdir -p config/package-lists
+          grep -v '^#' ../01-paquetes.txt | grep -v '^$' > config/package-lists/remithx.list.chroot
+          echo "waydroid" >> config/package-lists/remithx.list.chroot
+          echo "winehq-stable" >> config/package-lists/remithx.list.chroot
+
+      - name: Preparar la instalacion de Wine dentro del sistema (hook)
+        working-directory: remithx-iso-kit/build
+        run: |
+          mkdir -p config/hooks/normal
+          cat > config/hooks/normal/0010-wine.hook.chroot << 'EOF'
+          #!/bin/bash
+          set -e
+          dpkg --add-architecture i386
+          mkdir -pm755 /etc/apt/keyrings
+          wget -qO- https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor -o /etc/apt/keyrings/winehq-archive.key
+          wget -NP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+          apt-get update
+          EOF
+          chmod +x config/hooks/normal/0010-wine.hook.chroot
+
+      - name: Dejar Waydroid listo para inicializarse solo, en el primer encendido real
+        working-directory: remithx-iso-kit/build
+        run: |
+          mkdir -p config/includes.chroot/etc/systemd/system/multi-user.target.wants
+          cat > config/includes.chroot/etc/systemd/system/waydroid-first-init.service << 'EOF'
+          [Unit]
+          Description=Inicializa Waydroid la primera vez que arranca REMITHX OS
+          After=network-online.target
+          Wants=network-online.target
+          ConditionPathExists=!/var/lib/waydroid/.initialized
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/bin/waydroid init
+          ExecStartPost=/bin/mkdir -p /var/lib/waydroid
+          ExecStartPost=/bin/touch /var/lib/waydroid/.initialized
+          RemainAfterExit=true
+          TimeoutStartSec=1800
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          ln -sf ../waydroid-first-init.service \
+            config/includes.chroot/etc/systemd/system/multi-user.target.wants/waydroid-first-init.service
+
+      - name: Construir la ISO (puede tardar 40-90 minutos)
+        working-directory: remithx-iso-kit/build
+        run: sudo lb build
+
+      - name: Dejar la ISO lista con un nombre claro
+        working-directory: remithx-iso-kit/build
+        run: |
+          ls -la *.iso
+          mv *.iso ../../REMITHX-OS.iso
+
+      - name: Subir la ISO como resultado de esta ejecucion
+        uses: actions/upload-artifact@v4
+        with:
+          name: REMITHX-OS-iso
+          path: REMITHX-OS.iso
+          retention-days: 14
+          compression-level: 0
